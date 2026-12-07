@@ -1,0 +1,7 @@
+{
+  "taxa": ["A", "B", "C", "D"],
+  "sites": [
+    {"name": "surveyed_empty_retained", "plots": [[1, 1, 1, 1], [1, 1, 1, 1], [1, 1, 1, 1], [0, 0, 0, 0]]},
+    {"name": "surveyed_empty_incorrectly_omitted", "plots": [[1, 1, 1, 1], [1, 1, 1, 1], [1, 1, 1, 1]]}
+  ]
+}
