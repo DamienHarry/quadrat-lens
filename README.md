@@ -50,10 +50,10 @@ missing data is **not** a zero; do not invent or silently discard observations.
 python3 quadrat_lens.py examples/same-mean.json --plots 1 --individuals 2 --variance --include-totals
 ```
 
-| Layout | Richness from one plot | Exact mean | Exact variance |
-| --- | --- | ---: | ---: |
-| Together | 0 or 2 with equal probability | 1 | 1 |
-| Separate | Always 1 | 1 | 0 |
+| Layout | Richness from one plot |
+| --- | --- |
+| Together | 0 or 2 with equal probability. The exact mean is 1 and variance is 1. |
+| Separate | Always 1. The exact mean is 1 and variance is 0. |
 
 The same two taxa occur in two of four plots each. Co-occurrence changes the
 spread of possible outcomes. Pooled sampling gives both sites mean `5/3` and
