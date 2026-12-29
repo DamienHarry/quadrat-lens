@@ -44,6 +44,44 @@ of **3**, not **4**, when drawing one plot. An all-zero row denotes a
 **surveyed** plot with no observed individuals. A plot not visited or with
 missing data is **not** a zero; do not invent or silently discard observations.
 
+## When both means are exactly one
+
+```sh
+python3 quadrat_lens.py examples/same-mean.json --plots 1 --individuals 2 --variance --include-totals
+```
+
+| Layout | Richness from one plot | Exact mean | Exact variance |
+| --- | --- | ---: | ---: |
+| Together | 0 or 2 with equal probability | 1 | 1 |
+| Separate | Always 1 | 1 | 0 |
+
+The same two taxa occur in two of four plots each. Co-occurrence changes the
+spread of possible outcomes. Pooled sampling gives both sites mean `5/3` and
+variance `2/9`. These are population moments of the draws from *these observed
+units*. They do not measure uncertainty about unseen species or a larger region.
+
+The optional variance counts pairs of absent taxa. For each pair, a draw
+misses both only when it avoids the union of their occupied units. Plot
+unions retain overlap. Pooled individuals belong to only one taxon each.
+Summing single misses and twice each joint miss gives the second moment
+of the number absent. Subtract its squared mean to get richness variance.
+
+### Compare the pooled totals
+
+`--include-totals` adds the taxon labels and raw count vectors, which may be
+sensitive. Save this JSON and use a sibling checkout of
+[Canopy Census](https://github.com/DamienHarry/canopy-census) to decompose
+pairwise differences. The receiving tool requires positive site totals.
+
+```sh
+python3 quadrat_lens.py examples/arrangement.json --plots 1 --individuals 4 --include-totals > pooled.json
+python3 ../canopy-census/canopy.py pooled.json --quadrat-report
+```
+
+Both sites have exactly the same pooled composition, so the two Bray–Curtis
+distances are zero. You still need the original layout to reproduce the
+difference in plot richness.
+
 ## Your own data
 
 Input JSON contains a `taxa` list and `sites`, an array of named sites. Each
@@ -62,8 +100,7 @@ For plots, q counts plot presences, not individuals; for pooled individuals,
 q counts individuals of that taxon. Impossible numerator combinations are zero.
 
 The JSON report uses fraction strings (`"265/91"`, `"4"`) to retain exact
-values. All examples are invented. The tool estimates neither unseen species nor
-uncertainty; it describes resampling of the observed data, not field truth.
+values. All examples are invented. The tool describes resampling of the observed data. It cannot infer unseen taxa.
 A pooled comparison is also available separately in
 [Canopy Census](https://github.com/DamienHarry/canopy-census); no upstream code
 is bundled. See vegan's notes on

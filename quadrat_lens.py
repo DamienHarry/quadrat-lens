@@ -5,6 +5,7 @@ import argparse
 from collections import Counter
 from decimal import Decimal
 from fractions import Fraction
+from itertools import combinations
 import json
 from math import comb
 from pathlib import Path
@@ -97,7 +98,35 @@ def expected_richness(population: int, prevalence: Sequence[int], effort: int) -
     return _expectation(population, counts, effort)
 
 
-def audit(layouts: object, plots: int, individuals: int) -> dict:
+def _variance(population, prevalence, effort, occupied_masks, remaining):
+    """Sum moments of *absent* taxa. S = observed taxa - absences.
+
+    Each unordered pair contributes twice to E[absences²]. Plot unions
+    must retain co-occurrence. Distinct taxa share no individual.
+    """
+    if not effort or effort == population or not any(prevalence):
+        return Fraction(0), remaining
+    observed = [i for i, frequency in enumerate(prevalence) if frequency]
+    singles = Counter(prevalence[i] for i in observed)
+    if occupied_masks is None:
+        unions = Counter(prevalence[i] + prevalence[j] for i, j in combinations(observed, 2))
+    else:
+        popcount = getattr(int, "bit_count", lambda x: bin(x).count("1"))
+        unions = Counter(popcount(occupied_masks[i] | occupied_masks[j])
+                         for i, j in combinations(observed, 2))
+    sizes = set(singles) | set(unions)
+    remaining -= _comb_cost(population, effort)
+    remaining -= sum(_comb_cost(population-size, effort) for size in sizes)
+    if remaining < 0:
+        raise InputError("variance exceeds the exact-calculation limit. Use fewer sites or a smaller draw")
+    ways = comb(population, effort)
+    miss = {size: comb(population-size, effort) if population-size >= effort else 0 for size in sizes}
+    first = sum(times * miss[size] for size, times in singles.items())
+    second = first + 2 * sum(times * miss[size] for size, times in unions.items())
+    return Fraction(ways * second - first**2, ways**2), remaining
+
+
+def audit(layouts: object, plots: int, individuals: int, *, variance=False, include_totals=False) -> dict:
     """Validate input and return a JSON-ready, ordered site comparison."""
     plots = _integer(plots, "--plots")
     individuals = _integer(individuals, "--individuals")
@@ -129,6 +158,7 @@ def audit(layouts: object, plots: int, individuals: int) -> dict:
             raise InputError(f"{label} plots must have 1 to {MAX_PLOTS_PER_SITE} surveyed rows")
         if plots > len(rows):
             raise InputError(f"--plots exceeds surveyed plots in {label}")
+        masks = [0] * len(names)
         occupied = [0] * len(names)
         pooled = [0] * len(names)
         empties = total = 0
@@ -142,6 +172,8 @@ def audit(layouts: object, plots: int, individuals: int) -> dict:
                 if total + row_total > MAX_INDIVIDUALS_PER_SITE:
                     raise InputError(f"{label} exceeds {MAX_INDIVIDUALS_PER_SITE} individuals")
                 if count:
+                    if variance:
+                        masks[j] |= 1 << (i-1)
                     occupied[j] += 1
                     pooled[j] += count
             if not row_total:
@@ -162,7 +194,17 @@ def audit(layouts: object, plots: int, individuals: int) -> dict:
             "quadrat_richness": _fraction_text(_expectation(len(rows), quadrat, plots)),
             "individual_richness": _fraction_text(_expectation(total, individual, individuals)),
         })
-    return {"plots": plots, "individuals": individuals, "sites": reports}
+        if variance:
+            qvar, remaining_work = _variance(len(rows), occupied, plots, masks, remaining_work)
+            ivar, remaining_work = _variance(total, pooled, individuals, None, remaining_work)
+            reports[-1]["quadrat_variance"] = _fraction_text(qvar)
+            reports[-1]["individual_variance"] = _fraction_text(ivar)
+        if include_totals:
+            reports[-1]["pooled_counts"] = pooled
+    result = {"plots": plots, "individuals": individuals, "sites": reports}
+    if include_totals:
+        result.update({"schema": "quadrat-lens.pooled.v1", "taxa": names})
+    return result
 
 
 def _unique_keys(pairs):
@@ -216,9 +258,14 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("layouts", type=Path, help="JSON with taxa and surveyed site plots")
     parser.add_argument("--plots", required=True, type=_effort_arg, help="quadrats drawn without replacement")
     parser.add_argument("--individuals", required=True, type=_effort_arg, help="individuals drawn without replacement")
+    parser.add_argument("--variance", action="store_true",
+                        help="include exact richness variance across draws from these observed units")
+    parser.add_argument("--include-totals", action="store_true",
+                        help="include labels and pooled counts for Canopy Census")
     args = parser.parse_args(argv)
     try:
-        report = audit(_read_layouts(args.layouts), args.plots, args.individuals)
+        report = audit(_read_layouts(args.layouts), args.plots, args.individuals,
+                       variance=args.variance, include_totals=args.include_totals)
     except InputError as exc:
         parser.exit(2, f"{parser.prog}: error: {exc}\n")
     json.dump(report, sys.stdout, indent=2)

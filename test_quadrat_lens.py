@@ -20,12 +20,12 @@ def layouts(*named_plots, taxa=TAXA):
     return {"taxa": taxa, "sites": [{"name": name, "plots": plots} for name, plots in named_plots]}
 
 
-def run_cli(document, plots, individuals):
+def run_cli(document, plots, individuals, *flags):
     with tempfile.TemporaryDirectory() as directory:
         source = Path(directory) / "layouts.json"
         source.write_text(document if isinstance(document, str) else json.dumps(document), encoding="utf-8")
         return subprocess.run(
-            [sys.executable, str(CLI), str(source), "--plots", str(plots), "--individuals", str(individuals)],
+            [sys.executable, str(CLI), str(source), "--plots", str(plots), "--individuals", str(individuals), *flags],
             cwd=directory,
             capture_output=True,
             encoding="utf-8",
@@ -126,6 +126,50 @@ class QuadratLensTests(unittest.TestCase):
             with self.subTest(document=bad):
                 self.assert_rejected(bad)
 
+
+
+    def test_same_expectation_and_margins_different_variance(self):
+        together = [[1,1],[1,1],[0,0],[0,0]]
+        separate = [[1,0],[1,0],[0,1],[0,1]]
+        source = layouts(("together", together), ("separate", separate), taxa=["A","B"])
+        result = run_cli(source, 1, 2, "--variance", "--include-totals")
+        self.assertEqual(result.returncode,0,result.stderr)
+        report = json.loads(result.stdout)
+        a,b = report["sites"]
+        self.assertEqual(report["schema"],"quadrat-lens.pooled.v1")
+        self.assertEqual(report["taxa"],["A","B"])
+        self.assertEqual(a["pooled_counts"],b["pooled_counts"])
+        self.assertEqual(a["quadrat_richness"],b["quadrat_richness"])
+        self.assertEqual([a["quadrat_variance"],b["quadrat_variance"]],["1","0"])
+        self.assertEqual(a["individual_variance"],"2/9")
+        self.assertEqual(a["individual_variance"],b["individual_variance"])
+
+    def test_full_population_and_empty_sites_are_deterministic(self):
+        from quadrat_lens import audit
+        for rows, n in [([[0,0]],0), ([[1,2],[0,1]],4)]:
+            doc = layouts(("demo",rows), taxa=["A","B"])
+            for q,k in [(len(rows),n),(0,0)]:
+                item = audit(doc,q,k,variance=True)["sites"][0]
+                self.assertEqual(item["individual_variance"],"0")
+                self.assertEqual(item["quadrat_variance"],"0")
+                self.assertNotIn("pooled_counts",item)
+
+    def test_exact_second_moment_matches_240_small_enumerations(self):
+        import random
+        from quadrat_lens import audit
+        rng = random.Random(250)
+        def variance(xs):
+            return Fraction(sum(x*x for x in xs),len(xs))-Fraction(sum(xs),len(xs))**2
+        for _ in range(240):
+            rows = [[rng.randrange(2) for _ in TAXA] for _ in range(rng.randrange(1,5))]
+            whole = [set(i for i,c in enumerate(row) if c) for row in rows]
+            tags = [i for row in rows for i,c in enumerate(row) if c]
+            q,k = rng.randint(0,len(rows)),rng.randint(0,min(4,len(tags)))
+            site = audit(layouts(("X",rows)),q,k,variance=True)["sites"][0]
+            a = [len(set().union(*v)) for v in combinations(whole,q)]
+            b = [len(set(v)) for v in combinations(tags,k)]
+            self.assertEqual(Fraction(site["quadrat_variance"]), variance(a))
+            self.assertEqual(Fraction(site["individual_variance"]), variance(b))
 
 if __name__ == "__main__":
     unittest.main()
